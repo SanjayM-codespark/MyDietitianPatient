@@ -1,17 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { errorMessage } from '../api/client';
+import { toDay } from '../api/mappers';
+import { ApiSlotDay, getDietitianSlots } from '../api/patient';
 import BookingHeader from '../components/booking/BookingHeader';
 import CalendarSheet from '../components/booking/CalendarSheet';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
-import { useBookings } from '../context/BookingsContext';
+import { useDietitian } from '../context/DietitiansContext';
 import { formatTime } from '../data/bookings';
-import { DAILY_SLOTS, getDietitian } from '../data/dietitians';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
-const DAYS_AHEAD = 60; // how far ahead patients can book
+const DAYS_AHEAD = 59; // how far ahead patients can book (60 days incl. today)
+const FETCH_DAYS = 30; // GET /slots returns at most 30 days per call
 const LEAD_MINS = 60; // earliest bookable slot is at least this far from now
 const DAY_W = 54;
 const MONTHS = [
@@ -21,15 +24,12 @@ const MONTHS = [
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const slotDate = (day: Date, hhmm: string) => {
-  const [h, m] = hhmm.split(':').map(Number);
-  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
-};
+
+type Slot = { time: string; start: string; available: boolean };
 
 export default function BookDateTimeScreen({ navigation, route }: ScreenProps<'BookDateTime'>) {
   const insets = useSafeAreaInsets();
-  const { isSlotTaken } = useBookings();
-  const d = getDietitian(route.params.dietitianId);
+  const { dietitian: d } = useDietitian(route.params.dietitianId, false);
 
   const today = useMemo(() => startOfDay(new Date()), []);
   const days = useMemo(
@@ -37,26 +37,65 @@ export default function BookDateTimeScreen({ navigation, route }: ScreenProps<'B
     [today],
   );
 
-  const availableSlots = (day: Date) => {
-    const earliest = Date.now() + LEAD_MINS * 60 * 1000;
-    return DAILY_SLOTS.filter(s => {
-      const at = slotDate(day, s);
-      return at.getTime() >= earliest && (!d || !isSlotTaken(d.id, at));
-    });
-  };
+  // the dietitian's slots, keyed by "YYYY-MM-DD"
+  const [slotDays, setSlotDays] = useState<Record<string, ApiSlotDay>>({});
+  const [loadingSlots, setLoadingSlots] = useState(true);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  // start on the first day that still has an open slot
-  const [dayIndex, setDayIndex] = useState(() => {
-    const i = days.findIndex(day => availableSlots(day).length > 0);
-    return Math.max(0, i);
-  });
+  useEffect(() => {
+    let active = true;
+    setLoadingSlots(true);
+    setSlotsError(null);
+    const chunks: Promise<ApiSlotDay[]>[] = [];
+    for (let i = 0; i < days.length; i += FETCH_DAYS) {
+      const count = Math.min(FETCH_DAYS, days.length - i);
+      chunks.push(getDietitianSlots(route.params.dietitianId, toDay(days[i]), count).then(r => r.days));
+    }
+    Promise.all(chunks)
+      .then(results => {
+        if (active) {
+          const map: Record<string, ApiSlotDay> = {};
+          results.flat().forEach(x => (map[x.date] = x));
+          setSlotDays(map);
+        }
+      })
+      .catch(e => active && setSlotsError(errorMessage(e)))
+      .finally(() => active && setLoadingSlots(false));
+    return () => {
+      active = false;
+    };
+  }, [days, route.params.dietitianId, attempt]);
+
+  const slotsFor = (day: Date): Slot[] => {
+    const earliest = Date.now() + LEAD_MINS * 60 * 1000;
+    return (slotDays[toDay(day)]?.slots ?? []).map(x => ({
+      ...x,
+      available: x.available && new Date(x.start).getTime() >= earliest,
+    }));
+  };
+  const availableSlots = (day: Date) => slotsFor(day).filter(x => x.available);
+
+  const [dayIndex, setDayIndex] = useState(0);
+  const userPicked = useRef(false);
+  // once slots arrive, start on the first day that still has an open slot
+  useEffect(() => {
+    if (!loadingSlots && !userPicked.current) {
+      const i = days.findIndex(day => availableSlots(day).length > 0);
+      setDayIndex(Math.max(0, i));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadingSlots]);
+
+  /** the chosen slot's ISO start (from the API) */
   const [slot, setSlot] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [stripW, setStripW] = useState(0);
   const listRef = useRef<FlatList<Date>>(null);
 
   const day = days[dayIndex];
-  const open = availableSlots(day);
+  const daySlots = slotsFor(day);
+  const open = daySlots.filter(x => x.available);
 
   // keep the selected day centred in the strip (e.g. after picking from the calendar);
   // clamped so the first days never scroll past the left edge
@@ -70,13 +109,18 @@ export default function BookDateTimeScreen({ navigation, route }: ScreenProps<'B
   }, [dayIndex, stripW]);
 
   if (!d) {
-    return null;
+    return (
+      <View style={[styles.root, styles.center]}>
+        <ActivityIndicator color={colors.primary} />
+      </View>
+    );
   }
 
   const pickDay = (i: number) => {
+    userPicked.current = true;
     setDayIndex(i);
-    // drop the slot if it isn't offered on the new day
-    if (slot && !availableSlots(days[i]).includes(slot)) {
+    // a slot belongs to one day — drop it when the day changes
+    if (slot && !availableSlots(days[i]).some(x => x.start === slot)) {
       setSlot(null);
     }
   };
@@ -85,10 +129,7 @@ export default function BookDateTimeScreen({ navigation, route }: ScreenProps<'B
     if (!slot) {
       return;
     }
-    navigation.navigate('BookConsultation', {
-      dietitianId: d.id,
-      startISO: slotDate(day, slot).toISOString(),
-    });
+    navigation.navigate('BookConsultation', { dietitianId: d.id, startISO: slot });
   };
 
   return (
@@ -125,7 +166,7 @@ export default function BookDateTimeScreen({ navigation, route }: ScreenProps<'B
             onLayout={e => setStripW(e.nativeEvent.layout.width)}
             renderItem={({ item, index }) => {
               const selected = index === dayIndex;
-              const none = availableSlots(item).length === 0;
+              const none = !loadingSlots && availableSlots(item).length === 0;
               return (
                 <Pressable
                   onPress={() => pickDay(index)}
@@ -161,24 +202,31 @@ export default function BookDateTimeScreen({ navigation, route }: ScreenProps<'B
             </Text>
           </View>
           <View style={styles.divider} />
-          {open.length === 0 ? (
+          {loadingSlots ? (
+            <ActivityIndicator style={styles.slotsLoading} color={colors.primary} />
+          ) : slotsError ? (
+            <Pressable onPress={() => setAttempt(n => n + 1)} accessibilityRole="button">
+              <Text style={styles.noSlots}>
+                {slotsError} <Text style={styles.retry}>Try again</Text>
+              </Text>
+            </Pressable>
+          ) : open.length === 0 ? (
             <Text style={styles.noSlots}>No slots left on this day. Please pick another date.</Text>
           ) : (
             <View style={styles.slots}>
-              {DAILY_SLOTS.map(s => {
-                const available = open.includes(s);
-                const selected = s === slot;
+              {daySlots.map(x => {
+                const selected = x.start === slot;
                 return (
                   <Pressable
-                    key={s}
-                    disabled={!available}
-                    onPress={() => setSlot(s)}
-                    style={[styles.slot, selected && styles.slotOn, !available && styles.slotOff]}
+                    key={x.start}
+                    disabled={!x.available}
+                    onPress={() => setSlot(x.start)}
+                    style={[styles.slot, selected && styles.slotOn, !x.available && styles.slotOff]}
                     accessibilityRole="button"
-                    accessibilityState={{ selected, disabled: !available }}
+                    accessibilityState={{ selected, disabled: !x.available }}
                   >
-                    <Text style={[styles.slotText, selected && styles.slotTextOn, !available && styles.slotTextOff]}>
-                      {formatTime(slotDate(day, s))}
+                    <Text style={[styles.slotText, selected && styles.slotTextOn, !x.available && styles.slotTextOff]}>
+                      {formatTime(new Date(x.start))}
                     </Text>
                   </Pressable>
                 );
@@ -212,6 +260,9 @@ export default function BookDateTimeScreen({ navigation, route }: ScreenProps<'B
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  slotsLoading: { marginVertical: 24 },
+  retry: { fontFamily: fonts.bold, color: colors.primary },
   body: { flex: 1, paddingHorizontal: 17 },
   section: { marginTop: 18, marginBottom: 12, fontFamily: fonts.bold, fontSize: 15.5, color: colors.primary },
   card: {

@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '../components/Icon';
@@ -11,7 +12,13 @@ import { colors, fonts } from '../theme';
 
 export default function ProgressLogScreen({ navigation }: ScreenProps<'ProgressLog'>) {
   const insets = useSafeAreaInsets();
-  const { logs } = useProgress();
+  const { logs, refresh } = useProgress();
+
+  useFocusEffect(
+    useCallback(() => {
+      refresh().catch(() => {});
+    }, [refresh]),
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>

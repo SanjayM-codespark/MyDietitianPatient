@@ -13,41 +13,6 @@ export type AppNotification = {
 
 const MIN = 60 * 1000;
 
-// Mock notifications from the Figma — replace with the API / push.
-// Times are relative to app start so "Just now" / "30 min ago" read correctly.
-export function initialNotifications(now = new Date()): AppNotification[] {
-  const yesterday6pm = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 18, 0);
-  return [
-    {
-      id: 'n1',
-      kind: 'document',
-      title: 'New Diet Plan Received',
-      body: 'Dt. Kelvin Lim has shared a personalised meal plan with you.',
-      at: new Date(now.getTime() - 20 * 1000),
-      read: false,
-      bookingId: 'b3',
-    },
-    {
-      id: 'n2',
-      kind: 'appointment',
-      title: 'Appointment Rescheduled',
-      body: 'Your appointment with Dt. Neha Sharma has been rescheduled.',
-      at: new Date(now.getTime() - 30 * MIN),
-      read: true,
-      bookingId: 'b2',
-    },
-    {
-      id: 'n3',
-      kind: 'appointment',
-      title: 'Appointment Confirmed',
-      body: 'Your consultation with Dt. Kelvin Lim is confirmed.',
-      at: yesterday6pm,
-      read: true,
-      bookingId: 'b1',
-    },
-  ];
-}
-
 const pad = (n: number) => String(n).padStart(2, '0');
 const time = (d: Date) => {
   const h = d.getHours();

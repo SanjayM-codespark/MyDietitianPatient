@@ -26,9 +26,18 @@ import BookConsultationScreen from '../screens/BookConsultationScreen';
 import BookPaymentScreen from '../screens/BookPaymentScreen';
 import BookingConfirmedScreen from '../screens/BookingConfirmedScreen';
 import WalletScreen from '../screens/WalletScreen';
+import TopUpScreen from '../screens/TopUpScreen';
+import EditProfileScreen from '../screens/EditProfileScreen';
+import ReviewsScreen from '../screens/ReviewsScreen';
+import ArticlesScreen from '../screens/ArticlesScreen';
+import ArticleScreen from '../screens/ArticleScreen';
 import ProgressLogScreen from '../screens/ProgressLogScreen';
 import AddProgressLogScreen from '../screens/AddProgressLogScreen';
 import ProgressDetailScreen from '../screens/ProgressDetailScreen';
+import PageScreen from '../screens/PageScreen';
+import SupportScreen from '../screens/SupportScreen';
+import NewTicketScreen from '../screens/NewTicketScreen';
+import TicketScreen from '../screens/TicketScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -63,6 +72,7 @@ export default function RootNavigator() {
       <Stack.Screen name="Favorites" component={FavoritesScreen} />
       <Stack.Screen name="Notifications" component={NotificationsScreen} />
       <Stack.Screen name="DietitianDetails" component={DietitianDetailsScreen} />
+      <Stack.Screen name="Reviews" component={ReviewsScreen} />
       <Stack.Screen name="CompareDietitians" component={CompareSelectScreen} />
       <Stack.Screen
         name="Comparing"
@@ -86,9 +96,17 @@ export default function RootNavigator() {
       />
       <Stack.Screen name="ConsultationFeedback" component={ConsultationFeedbackScreen} />
       <Stack.Screen name="Wallet" component={WalletScreen} />
+      <Stack.Screen name="TopUp" component={TopUpScreen} />
+      <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+      <Stack.Screen name="Articles" component={ArticlesScreen} />
+      <Stack.Screen name="Article" component={ArticleScreen} />
       <Stack.Screen name="ProgressLog" component={ProgressLogScreen} />
       <Stack.Screen name="AddProgressLog" component={AddProgressLogScreen} />
       <Stack.Screen name="ProgressDetail" component={ProgressDetailScreen} />
+      <Stack.Screen name="Page" component={PageScreen} />
+      <Stack.Screen name="Support" component={SupportScreen} />
+      <Stack.Screen name="NewTicket" component={NewTicketScreen} />
+      <Stack.Screen name="Ticket" component={TicketScreen} />
     </Stack.Navigator>
   );
 }

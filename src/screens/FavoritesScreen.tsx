@@ -1,21 +1,27 @@
-import React from 'react';
-import { FlatList, StatusBar, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback } from 'react';
+import { ActivityIndicator, FlatList, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DietitianListCard from '../components/DietitianListCard';
 import Icon from '../components/Icon';
 import ScreenHeader from '../components/ScreenHeader';
 import { useFavourites } from '../context/FavouritesContext';
-import { DIETITIANS } from '../data/dietitians';
+import { useDietitians } from '../context/DietitiansContext';
+import { Dietitian } from '../data/dietitians';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
 export default function FavoritesScreen({ navigation }: ScreenProps<'Favorites'>) {
   const insets = useSafeAreaInsets();
-  const { ids, toggle } = useFavourites();
-  // keep the order the user favourited them in
-  const favourites = ids
-    .map(id => DIETITIANS.find(d => d.id === id))
-    .filter((d): d is (typeof DIETITIANS)[number] => !!d);
+  const { ids, toggle, loading, refresh } = useFavourites();
+  const { getDietitian } = useDietitians();
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh]),
+  );
+  // newest favourite first (GET /favourites order)
+  const favourites = ids.map(getDietitian).filter((d): d is Dietitian => !!d);
 
   const openDietitian = (id: string) => navigation.navigate('DietitianDetails', { dietitianId: id });
   const book = (id: string) => navigation.navigate('BookDateTime', { dietitianId: id });
@@ -44,6 +50,11 @@ export default function FavoritesScreen({ navigation }: ScreenProps<'Favorites'>
           />
         )}
         ListEmptyComponent={
+          loading ? (
+            <View style={styles.empty}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          ) : (
           <View style={styles.empty}>
             <Icon name="heart" size={42} strokeWidth={1.5} color={colors.textMuted} />
             <Text style={styles.emptyTitle}>No favourites yet</Text>
@@ -51,6 +62,7 @@ export default function FavoritesScreen({ navigation }: ScreenProps<'Favorites'>
               Tap the heart on a dietitian to save them here.
             </Text>
           </View>
+          )
         }
       />
     </View>

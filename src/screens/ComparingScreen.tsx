@@ -12,7 +12,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { getDietitian } from '../data/dietitians';
+import { compareDietitians } from '../api/patient';
+import { useDietitians } from '../context/DietitiansContext';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
@@ -30,17 +31,28 @@ function ProfileCard({ source, style }: { source: ImageSourcePropType; style: Vi
   );
 }
 
-// Interstitial between selecting and the comparison table (no real work yet —
-// TODO: fetch comparison data from the API here).
+// Interstitial between selecting and the comparison table, while
+// GET /dietitians/compare refreshes everyone's figures.
 export default function ComparingScreen({ navigation, route }: ScreenProps<'Comparing'>) {
   const insets = useSafeAreaInsets();
   const { ids } = route.params;
   const [trackW, setTrackW] = useState(0);
   const progress = useRef(new Animated.Value(0)).current;
+  const { getDietitian, remember } = useDietitians();
   const first = getDietitian(ids[0]);
   const second = getDietitian(ids[1]);
 
   useEffect(() => {
+    let animDone = false;
+    let dataDone = false;
+    const next = () => animDone && dataDone && navigation.replace('Comparison', { ids });
+    compareDietitians(ids)
+      .then(res => remember(res.data))
+      .catch(() => {}) // the cached figures are still fine to show
+      .finally(() => {
+        dataDone = true;
+        next();
+      });
     const anim = Animated.timing(progress, {
       toValue: 1,
       duration: DURATION,
@@ -49,10 +61,12 @@ export default function ComparingScreen({ navigation, route }: ScreenProps<'Comp
     });
     anim.start(({ finished }) => {
       if (finished) {
-        navigation.replace('Comparison', { ids });
+        animDone = true;
+        next();
       }
     });
     return () => anim.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids, navigation, progress]);
 
   return (

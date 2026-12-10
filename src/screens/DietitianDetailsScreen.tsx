@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
@@ -11,25 +12,44 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { ApiReview, getDietitianReviews } from '../api/patient';
 import Icon from '../components/Icon';
+import ReviewItem from '../components/ReviewItem';
 import PrimaryButton from '../components/PrimaryButton';
 import { useFavourites } from '../context/FavouritesContext';
-import { getDietitian } from '../data/dietitians';
+import { useDietitian } from '../context/DietitiansContext';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
 const HERO_RATIO = 540 / 694; // cropped hero artwork
+const PREVIEW_REVIEWS = 3;
 
 export default function DietitianDetailsScreen({ navigation, route }: ScreenProps<'DietitianDetails'>) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { isFavourite, toggle } = useFavourites();
-  const d = getDietitian(route.params.dietitianId);
+  const { dietitian: d, loading, error } = useDietitian(route.params.dietitianId);
+  const [reviews, setReviews] = useState<ApiReview[] | null>(null);
+  const [reviewTotal, setReviewTotal] = useState(0);
+
+  // the newest few reviews; "See all" opens the full list
+  useEffect(() => {
+    getDietitianReviews(route.params.dietitianId, 1)
+      .then(res => {
+        setReviews(res.data.slice(0, PREVIEW_REVIEWS));
+        setReviewTotal(res.meta.total);
+      })
+      .catch(() => setReviews([]));
+  }, [route.params.dietitianId]);
 
   if (!d) {
     return (
       <View style={[styles.root, styles.missing]}>
-        <Text style={styles.missingText}>This dietitian is no longer available.</Text>
+        {loading ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : (
+          <Text style={styles.missingText}>{error ?? 'This dietitian is no longer available.'}</Text>
+        )}
         <Pressable onPress={() => navigation.goBack()} hitSlop={10}>
           <Text style={styles.missingLink}>Go back</Text>
         </Pressable>
@@ -138,6 +158,32 @@ export default function DietitianDetailsScreen({ navigation, route }: ScreenProp
           <Text style={styles.aboutTitle}>About Dietitian</Text>
           <View style={styles.cardDivider} />
           <Text style={styles.about}>{d.about}</Text>
+        </View>
+
+        {/* reviews */}
+        <View style={styles.card}>
+          <View style={styles.reviewsHead}>
+            <Text style={styles.aboutTitle}>
+              Patient Reviews{reviewTotal > 0 ? ` (${reviewTotal})` : ''}
+            </Text>
+            {reviewTotal > 0 && (
+              <Pressable
+                onPress={() => navigation.navigate('Reviews', { dietitianId: d.id })}
+                hitSlop={10}
+                accessibilityRole="button"
+              >
+                <Text style={styles.seeAll}>See all</Text>
+              </Pressable>
+            )}
+          </View>
+          <View style={styles.cardDivider} />
+          {reviews == null ? (
+            <ActivityIndicator color={colors.primary} />
+          ) : reviews.length === 0 ? (
+            <Text style={styles.about}>No reviews yet.</Text>
+          ) : (
+            reviews.map((r, i) => <ReviewItem key={r.id} review={r} last={i === reviews.length - 1} />)
+          )}
         </View>
       </ScrollView>
 
@@ -263,6 +309,8 @@ const styles = StyleSheet.create({
   },
   statDivider: { width: 1, backgroundColor: colors.border, marginVertical: 6 },
   statHighlight: { backgroundColor: colors.limeTint, borderRadius: 10, marginLeft: 6 },
+  reviewsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  seeAll: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.primary },
   aboutTitle: { fontFamily: fonts.bold, fontSize: 14.5, color: colors.text },
   about: { fontFamily: fonts.regular, fontSize: 12.5, lineHeight: 19, color: colors.textSoft },
   footer: {

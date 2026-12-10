@@ -28,6 +28,8 @@ type Props = {
   /** Shows the "Other (Please specify)" row with a text box. */
   other?: { value: string; onChange: (v: string) => void };
   onContinue: () => void;
+  /** saving — spinner on Continue */
+  loading?: boolean;
 };
 
 export default function MultiSelectStep({
@@ -40,6 +42,7 @@ export default function MultiSelectStep({
   exclusiveIds = [],
   other,
   onContinue,
+  loading = false,
 }: Props) {
   const [otherOpen, setOtherOpen] = useState(!!other?.value);
 
@@ -115,6 +118,7 @@ export default function MultiSelectStep({
             title="Continue"
             withArrow
             disabled={!canContinue}
+            loading={loading}
             onPress={onContinue}
           />
         </View>

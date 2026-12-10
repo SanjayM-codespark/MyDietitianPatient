@@ -8,13 +8,14 @@ import PrimaryButton from '../components/PrimaryButton';
 import SuccessBadge from '../components/SuccessBadge';
 import { useBookings } from '../context/BookingsContext';
 import { formatDate, formatRM, formatTime } from '../data/bookings';
-import { getDietitian } from '../data/dietitians';
+import { useDietitians } from '../context/DietitiansContext';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
 export default function BookingConfirmedScreen({ navigation, route }: ScreenProps<'BookingConfirmed'>) {
   const insets = useSafeAreaInsets();
   const { getBooking } = useBookings();
+  const { getDietitian } = useDietitians();
   const booking = getBooking(route.params.bookingId);
   const d = booking?.dietitianId ? getDietitian(booking.dietitianId) : undefined;
   const reveal = useRef(new Animated.Value(0)).current;

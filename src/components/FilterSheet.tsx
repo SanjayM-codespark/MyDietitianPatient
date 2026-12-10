@@ -14,13 +14,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   DEFAULT_FILTERS,
   EXPERIENCE_OPTIONS,
-  EXPERTISE,
   Filters,
   GENDER_OPTIONS,
   PRICE_MAX,
   PRICE_MIN,
   PRICE_STEP,
 } from '../data/dietitians';
+import { useDietitians } from '../context/DietitiansContext';
 import { colors, fonts } from '../theme';
 import Icon from './Icon';
 import PrimaryButton from './PrimaryButton';
@@ -136,6 +136,7 @@ function PriceSlider({
 /** "Filter Dietitians" sheet — matches the Figma: expertise, price, experience, gender. */
 export default function FilterSheet({ visible, filters, onClose, onApply }: Props) {
   const insets = useSafeAreaInsets();
+  const { expertise } = useDietitians();
   const [draft, setDraft] = useState<Filters>(filters);
   const [scrollOn, setScrollOn] = useState(true);
   const anim = useRef(new Animated.Value(0)).current;
@@ -202,7 +203,7 @@ export default function FilterSheet({ visible, filters, onClose, onApply }: Prop
         >
           <Text style={styles.section}>Area of Expertise</Text>
           <View style={styles.chips}>
-            {EXPERTISE.map(e => (
+            {expertise.map(e => (
               <Chip key={e} label={e} on={draft.expertise.includes(e)} onPress={() => toggleExpertise(e)} />
             ))}
           </View>

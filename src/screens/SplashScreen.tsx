@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -15,6 +15,7 @@ import Svg, {
   Stop,
   Text as SvgText,
 } from 'react-native-svg';
+import { useSession } from '../context/SessionContext';
 import { ScreenProps } from '../navigation/types';
 import { fonts } from '../theme';
 
@@ -23,7 +24,8 @@ import { fonts } from '../theme';
  * 1. the gradient ring draws round from its left end
  * 2. the stem drops into the gap like a power switch, sending out a pulse
  * 3. the leaf springs open on top
- * 4. the mark lifts and the wordmark rises in underneath → Welcome
+ * 4. the mark lifts and the wordmark rises in underneath → Welcome, or
+ *    straight back in (Home / onboarding) when a session was saved
  *
  * Starts on the native launch screen colour (white) for a seamless handoff.
  */
@@ -73,6 +75,8 @@ export default function SplashScreen({ navigation }: ScreenProps<'Splash'>) {
   const word = useRef(new Animated.Value(0)).current;
   const tag = useRef(new Animated.Value(0)).current;
   const outro = useRef(new Animated.Value(0)).current;
+  const [animDone, setAnimDone] = useState(false);
+  const { status, user } = useSession();
 
   useEffect(() => {
     const js = { useNativeDriver: false };
@@ -142,9 +146,23 @@ export default function SplashScreen({ navigation }: ScreenProps<'Splash'>) {
         ...native,
       }),
     ]);
-    anim.start(({ finished }) => finished && navigation.replace('Welcome'));
+    anim.start(({ finished }) => finished && setAnimDone(true));
     return () => anim.stop();
-  }, [draw, drop, pulse, leaf, lift, word, tag, outro, navigation]);
+  }, [draw, drop, pulse, leaf, lift, word, tag, outro]);
+
+  // leave once the animation has played and the saved session is checked
+  useEffect(() => {
+    if (!animDone || status === 'loading') {
+      return;
+    }
+    if (status === 'signedOut') {
+      navigation.replace('Welcome');
+    } else if (user && !user.profile_completed) {
+      navigation.reset({ index: 0, routes: [{ name: 'BasicDetails' }] });
+    } else {
+      navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
+    }
+  }, [animDone, status, user, navigation]);
 
   const dy = drop.interpolate({
     inputRange: [0, 1],

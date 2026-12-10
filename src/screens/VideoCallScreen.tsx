@@ -13,14 +13,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import Icon, { IconName } from '../components/Icon';
 import { useBookings } from '../context/BookingsContext';
-import { getDietitian } from '../data/dietitians';
+import { errorMessage } from '../api/client';
+import { appAlert } from '../components/AppAlert';
+import { imageFrom } from '../api/mappers';
+import { useDietitians } from '../context/DietitiansContext';
+import { useSession } from '../context/SessionContext';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
 // TODO: real video. This screen is the UI only — the dietitian's "video" is
 // their photo and the self-view is the patient's profile photo. Plug in a
 // video SDK (Agora / LiveKit / Stream …) for the actual streams.
-const SELF = require('../assets/images/avatar_aisha.png'); // TODO: patient's own camera
 const CONNECT_MS = 1500;
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -56,6 +59,11 @@ export default function VideoCallScreen({ navigation, route }: ScreenProps<'Vide
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { getBooking, completeBooking } = useBookings();
+  const { getDietitian } = useDietitians();
+  const { user } = useSession();
+  // TODO: the patient's own camera once real video calls exist
+  const self = imageFrom(user?.avatar_url);
+  const [ending, setEnding] = useState(false);
   const b = getBooking(route.params.bookingId);
 
   const [connected, setConnected] = useState(false);
@@ -106,9 +114,22 @@ export default function VideoCallScreen({ navigation, route }: ScreenProps<'Vide
     Animated.timing(flip, { toValue: 1, duration: 420, useNativeDriver: true }).start(() => flip.setValue(0));
   };
 
-  const endCall = () => {
-    completeBooking(b.id);
-    navigation.replace('ConsultationFeedback', { bookingId: b.id });
+  // TODO: the API has no video-session endpoint (e.g. an Agora / Twilio token) yet,
+  // so the call itself is still simulated; ending it marks the booking completed.
+  const endCall = async () => {
+    if (ending) {
+      return;
+    }
+    setEnding(true);
+    try {
+      await completeBooking(b.id);
+      navigation.replace('ConsultationFeedback', { bookingId: b.id });
+    } catch (e) {
+      // e.g. "This consultation has not started yet."
+      appAlert('Call ended', errorMessage(e), [{ text: 'OK', onPress: () => navigation.goBack() }], {
+        tone: 'warning',
+      });
+    }
   };
 
   return (
@@ -143,7 +164,7 @@ export default function VideoCallScreen({ navigation, route }: ScreenProps<'Vide
         ]}
       >
         {cameraOn ? (
-          <Image source={SELF} style={styles.selfImg} resizeMode="cover" />
+          <Image source={self} style={styles.selfImg} resizeMode="cover" />
         ) : (
           <View style={[styles.selfImg, styles.selfOff]}>
             <Icon name="videoOff" size={26} strokeWidth={1.8} color={colors.white} />

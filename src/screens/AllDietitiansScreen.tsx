@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   StatusBar,
@@ -17,17 +18,22 @@ import FilterSheet from '../components/FilterSheet';
 import Icon from '../components/Icon';
 import ScreenHeader from '../components/ScreenHeader';
 import { TAB_BAR_SPACE } from '../components/TabBar';
+import { errorMessage } from '../api/client';
+import { listDietitians } from '../api/patient';
+import { useDietitians } from '../context/DietitiansContext';
 import { useFavourites } from '../context/FavouritesContext';
 import {
   activeFilterCount,
   DEFAULT_FILTERS,
-  DIETITIANS,
+  Dietitian,
   Filters,
-  matchesFilters,
-  matchesSearch,
+  PRICE_MAX,
 } from '../data/dietitians';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { colors, fonts } from '../theme';
+
+const PER_PAGE = 20;
+const SEARCH_DEBOUNCE_MS = 350;
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Search'>,
@@ -52,14 +58,73 @@ export default function AllDietitiansScreen({ navigation, route }: Props) {
     setQuery('');
   }, [preset, presetKey]);
 
-  const results = useMemo(
-    () =>
-      DIETITIANS.filter(d => matchesSearch(d, query) && matchesFilters(d, filters)),
-    [query, filters],
+  // search + filters run on the server (GET /dietitians), a page at a time
+  const { remember } = useDietitians();
+  const [results, setResults] = useState<Dietitian[]>([]);
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const requestId = useRef(0);
+
+  const load = useCallback(
+    async (nextPage: number) => {
+      const id = ++requestId.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await listDietitians({
+          search: query.trim() || undefined,
+          expertise: filters.expertise.length ? filters.expertise : undefined,
+          gender: filters.gender !== 'any' ? filters.gender : undefined,
+          price_max:
+            filters.maxPrice < PRICE_MAX ? filters.maxPrice : undefined,
+          experience:
+            filters.experience !== 'any' ? filters.experience : undefined,
+          sort: 'recommended',
+          page: nextPage,
+          per_page: PER_PAGE,
+        });
+        if (id !== requestId.current) {
+          return; // a newer search replaced this one
+        }
+        const list = remember(res.data);
+        setResults(prev =>
+          nextPage === 1
+            ? list
+            : [...prev, ...list.filter(d => !prev.some(p => p.id === d.id))],
+        );
+        setPage(res.meta.current_page);
+        setLastPage(res.meta.last_page);
+      } catch (e) {
+        if (id === requestId.current) {
+          setError(errorMessage(e));
+        }
+      } finally {
+        if (id === requestId.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [query, filters, remember],
   );
 
-  const openDietitian = (id: string) => navigation.navigate('DietitianDetails', { dietitianId: id });
-  const book = (id: string) => navigation.navigate('BookDateTime', { dietitianId: id });
+  // debounce typing; filters apply at once
+  useEffect(() => {
+    const t = setTimeout(() => load(1), query ? SEARCH_DEBOUNCE_MS : 0);
+    return () => clearTimeout(t);
+  }, [load, query]);
+
+  const loadMore = () => {
+    if (!loading && !error && page < lastPage) {
+      load(page + 1);
+    }
+  };
+
+  const openDietitian = (id: string) =>
+    navigation.navigate('DietitianDetails', { dietitianId: id });
+  const book = (id: string) =>
+    navigation.navigate('BookDateTime', { dietitianId: id });
 
   const filterCount = activeFilterCount(filters);
   const filtersOn = filterCount > 0;
@@ -76,9 +141,16 @@ export default function AllDietitiansScreen({ navigation, route }: Props) {
             onPress={() => setFilterOpen(true)}
             hitSlop={12}
             accessibilityRole="button"
-            accessibilityLabel={filtersOn ? `Filters, ${filterCount} active` : 'Filters'}
+            accessibilityLabel={
+              filtersOn ? `Filters, ${filterCount} active` : 'Filters'
+            }
           >
-            <Icon name="filter" size={22} strokeWidth={1.8} color={colors.text} />
+            <Icon
+              name="filter"
+              size={22}
+              strokeWidth={1.8}
+              color={colors.text}
+            />
             {filtersOn && <View style={styles.dot} />}
           </Pressable>
         }
@@ -97,8 +169,17 @@ export default function AllDietitiansScreen({ navigation, route }: Props) {
           clearButtonMode="while-editing"
         />
         {query.length > 0 && (
-          <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search">
-            <Icon name="close" size={14} strokeWidth={2.4} color={colors.textMuted} />
+          <Pressable
+            onPress={() => setQuery('')}
+            hitSlop={10}
+            accessibilityLabel="Clear search"
+          >
+            <Icon
+              name="close"
+              size={14}
+              strokeWidth={2.4}
+              color={colors.textMuted}
+            />
           </Pressable>
         )}
       </View>
@@ -114,6 +195,13 @@ export default function AllDietitiansScreen({ navigation, route }: Props) {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          loading && results.length > 0 ? (
+            <ActivityIndicator style={styles.more} color={colors.primary} />
+          ) : null
+        }
         renderItem={({ item }) => (
           <DietitianListCard
             dietitian={item}
@@ -124,22 +212,43 @@ export default function AllDietitiansScreen({ navigation, route }: Props) {
           />
         )}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Icon name="search" size={40} strokeWidth={1.5} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>No dietitians found</Text>
-            <Text style={styles.emptySub}>Try a different name, condition or goal.</Text>
-            {(filtersOn || query.length > 0) && (
-              <Pressable
-                onPress={() => {
-                  setQuery('');
-                  setFilters(DEFAULT_FILTERS);
-                }}
-                hitSlop={8}
-              >
-                <Text style={styles.emptyReset}>Clear search & filters</Text>
+          loading ? (
+            <View style={styles.empty}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          ) : error ? (
+            <View style={styles.empty}>
+              <Text style={styles.emptyTitle}>Could not load dietitians</Text>
+              <Text style={styles.emptySub}>{error}</Text>
+              <Pressable onPress={() => load(1)} hitSlop={8}>
+                <Text style={styles.emptyReset}>Try again</Text>
               </Pressable>
-            )}
-          </View>
+            </View>
+          ) : (
+            <View style={styles.empty}>
+              <Icon
+                name="search"
+                size={40}
+                strokeWidth={1.5}
+                color={colors.textMuted}
+              />
+              <Text style={styles.emptyTitle}>No dietitians found</Text>
+              <Text style={styles.emptySub}>
+                Try a different name, condition or goal.
+              </Text>
+              {(filtersOn || query.length > 0) && (
+                <Pressable
+                  onPress={() => {
+                    setQuery('');
+                    setFilters(DEFAULT_FILTERS);
+                  }}
+                  hitSlop={8}
+                >
+                  <Text style={styles.emptyReset}>Clear search & filters</Text>
+                </Pressable>
+              )}
+            </View>
+          )
         }
       />
 
@@ -196,8 +305,29 @@ const styles = StyleSheet.create({
   },
   list: { paddingHorizontal: 17, gap: 12 },
   listEmpty: { flexGrow: 1 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 60 },
-  emptyTitle: { marginTop: 14, fontFamily: fonts.bold, fontSize: 16, color: colors.primary },
-  emptySub: { marginTop: 4, fontFamily: fonts.regular, fontSize: 13, color: colors.textMuted },
-  emptyReset: { marginTop: 14, fontFamily: fonts.bold, fontSize: 13, color: colors.primary },
+  empty: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 60,
+  },
+  emptyTitle: {
+    marginTop: 14,
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    color: colors.primary,
+  },
+  emptySub: {
+    marginTop: 4,
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    color: colors.textMuted,
+  },
+  more: { marginVertical: 16 },
+  emptyReset: {
+    marginTop: 14,
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    color: colors.primary,
+  },
 });

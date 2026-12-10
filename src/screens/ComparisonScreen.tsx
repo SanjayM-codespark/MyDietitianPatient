@@ -13,7 +13,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
 import ScreenHeader from '../components/ScreenHeader';
-import { Dietitian, getDietitian } from '../data/dietitians';
+import { useDietitians } from '../context/DietitiansContext';
+import { Dietitian } from '../data/dietitians';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
@@ -29,6 +30,7 @@ type Row = { label: string; height?: number; render: (d: Dietitian) => React.Rea
 export default function ComparisonScreen({ navigation, route }: ScreenProps<'Comparison'>) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const { getDietitian } = useDietitians();
   const list = route.params.ids.map(getDietitian).filter((d): d is Dietitian => !!d);
   const [base, ...others] = list;
 

@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '../components/Icon';
 import ScreenHeader from '../components/ScreenHeader';
@@ -19,8 +20,14 @@ const FILTERS: { value: Filter; label: string }[] = [
 
 export default function NotificationsScreen({ navigation }: ScreenProps<'Notifications'>) {
   const insets = useSafeAreaInsets();
-  const { notifications, markRead } = useNotifications();
-  const { getBooking } = useBookings();
+  const { notifications, unreadCount, markRead, markAllRead, refresh } = useNotifications();
+  const { getBooking, loadBooking } = useBookings();
+
+  useFocusEffect(
+    useCallback(() => {
+      refresh().catch(() => {});
+    }, [refresh]),
+  );
   const [filter, setFilter] = useState<Filter>('all');
 
   const sections = useMemo(() => {
@@ -31,9 +38,14 @@ export default function NotificationsScreen({ navigation }: ScreenProps<'Notific
     ].filter(s => s.items.length > 0);
   }, [notifications, filter]);
 
-  const open = (n: AppNotification) => {
-    markRead(n.id);
-    const b = n.bookingId ? getBooking(n.bookingId) : undefined;
+  const open = async (n: AppNotification) => {
+    if (!n.read) {
+      markRead(n.id);
+    }
+    if (!n.bookingId) {
+      return;
+    }
+    const b = getBooking(n.bookingId) ?? (await loadBooking(n.bookingId).catch(() => undefined));
     if (!b) {
       return;
     }
@@ -48,7 +60,17 @@ export default function NotificationsScreen({ navigation }: ScreenProps<'Notific
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <StatusBar barStyle="dark-content" />
-      <ScreenHeader title="Notifications" onBack={() => navigation.goBack()} />
+      <ScreenHeader
+        title="Notifications"
+        onBack={() => navigation.goBack()}
+        right={
+          unreadCount > 0 ? (
+            <Pressable onPress={markAllRead} hitSlop={10} accessibilityRole="button">
+              <Text style={styles.readAll}>Read all</Text>
+            </Pressable>
+          ) : undefined
+        }
+      />
 
       <View style={styles.filters}>
         {FILTERS.map(f => {
@@ -111,6 +133,7 @@ export default function NotificationsScreen({ navigation }: ScreenProps<'Notific
 }
 
 const styles = StyleSheet.create({
+  readAll: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.primary },
   root: { flex: 1, backgroundColor: colors.background },
   filters: { flexDirection: 'row', gap: 8, paddingHorizontal: 17, marginTop: 8, marginBottom: 6 },
   chip: {

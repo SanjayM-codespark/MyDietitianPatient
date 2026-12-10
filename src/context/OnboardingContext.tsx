@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 export type Gender = 'male' | 'female' | 'prefer_not_to_say';
 
@@ -43,14 +43,10 @@ const OnboardingContext = createContext<Ctx | null>(null);
 export function OnboardingProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<PatientProfile>(initialProfile);
 
-  const value = useMemo<Ctx>(
-    () => ({
-      profile,
-      update: patch => setProfile(p => ({ ...p, ...patch })),
-      reset: () => setProfile(initialProfile),
-    }),
-    [profile],
-  );
+  const update = useCallback((patch: Partial<PatientProfile>) => setProfile(p => ({ ...p, ...patch })), []);
+  const reset = useCallback(() => setProfile(initialProfile), []);
+
+  const value = useMemo<Ctx>(() => ({ profile, update, reset }), [profile, update, reset]);
 
   return (
     <OnboardingContext.Provider value={value}>

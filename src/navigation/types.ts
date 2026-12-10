@@ -13,7 +13,8 @@ export type RootStackParamList = {
   Splash: undefined;
   Welcome: undefined;
   CreateAccount: undefined;
-  VerifyOtp: { contact: string };
+  /** debugOtp: returned by send-OTP on test servers — prefilled in dev builds */
+  VerifyOtp: { contact: string; debugOtp?: string };
   BasicDetails: undefined;
   AboutYou: undefined;
   HealthGoals: undefined;
@@ -23,6 +24,7 @@ export type RootStackParamList = {
   Favorites: undefined;
   Notifications: undefined;
   DietitianDetails: { dietitianId: string };
+  Reviews: { dietitianId: string };
   // Compare flow — ids[0] is the dietitian the user started from
   CompareDietitians: { dietitianId: string };
   Comparing: { ids: string[] };
@@ -36,9 +38,20 @@ export type RootStackParamList = {
   VideoCall: { bookingId: string };
   ConsultationFeedback: { bookingId: string };
   Wallet: undefined;
+  TopUp: undefined;
+  EditProfile: undefined;
+  Articles: undefined;
+  Article: { slug: string };
   ProgressLog: undefined;
   AddProgressLog: undefined;
   ProgressDetail: { week: number };
+  /** CMS page — privacy-policy, terms-and-conditions, refund-policy */
+  Page: { slug: string; title: string };
+  // Help & Support
+  Support: undefined;
+  NewTicket: { bookingId?: string } | undefined;
+  /** created: just submitted — shows a "ticket sent" note */
+  Ticket: { ticketId: string; created?: boolean };
 };
 
 export type ScreenProps<T extends keyof RootStackParamList> =

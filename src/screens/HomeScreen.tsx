@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import type { CompositeScreenProps } from '@react-navigation/native';
+import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -20,8 +20,12 @@ import Icon from '../components/Icon';
 import { TAB_BAR_SPACE } from '../components/TabBar';
 import { useFavourites } from '../context/FavouritesContext';
 import { useNotifications } from '../context/NotificationsContext';
-import { useOnboarding } from '../context/OnboardingContext';
-import { DIETITIANS, SPECIALTIES } from '../data/dietitians';
+import { imageFrom, toSpecialty } from '../api/mappers';
+import { ApiArticle, ApiBanner, getArticles, getHome } from '../api/patient';
+import ArticleCard from '../components/ArticleCard';
+import { useDietitians } from '../context/DietitiansContext';
+import { useSession } from '../context/SessionContext';
+import { Dietitian, Specialty } from '../data/dietitians';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
@@ -30,23 +34,52 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
-const AVATAR = require('../assets/images/avatar_aisha.png'); // TODO: user's own photo from profile
-const BANNER = require('../assets/images/home_banner.png'); // TODO: 3x export from Figma
 const PAD = 17;
 const HEADER_GLOW_H = 330;
 
 export default function HomeScreen({ navigation }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { profile } = useOnboarding();
-  const firstName = profile.fullName.trim().split(' ')[0] || 'Aisha';
+  const { user } = useSession();
+  const firstName = user?.name.trim().split(' ')[0] || 'there';
   const { isFavourite, toggle } = useFavourites();
+  const { remember } = useDietitians();
+  const { unreadCount, refresh: refreshNotifications } = useNotifications();
+  const [specialties, setSpecialties] = useState<Specialty[]>([]);
+  const [top, setTop] = useState<Dietitian[]>([]);
+  const [banner, setBanner] = useState<ApiBanner | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [articles, setArticles] = useState<ApiArticle[]>([]);
+
+  // refetch whenever Home comes back into view
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      getHome()
+        .then(home => {
+          if (!active) {
+            return;
+          }
+          setSpecialties(home.specialties.map(toSpecialty));
+          setTop(remember(home.top_dietitians));
+          setBanner(home.banners.find(b => !!b.image_url) ?? null);
+          setLoadError(false);
+        })
+        .catch(() => active && setLoadError(true));
+      getArticles()
+        .then(res => active && setArticles(res.data.slice(0, 6)))
+        .catch(() => {});
+      refreshNotifications().catch(() => {});
+      return () => {
+        active = false;
+      };
+    }, [remember, refreshNotifications]),
+  );
 
   // View All / banner → full list; specialty tile → list filtered to it
   const openDietitians = (expertise?: string) =>
     navigation.navigate('Search', { expertise, key: Date.now() });
   const openFavourites = () => navigation.navigate('Favorites');
-  const { unreadCount } = useNotifications();
   const openDietitian = (id: string) => navigation.navigate('DietitianDetails', { dietitianId: id });
   const book = (id: string) => navigation.navigate('BookDateTime', { dietitianId: id });
 
@@ -87,7 +120,7 @@ export default function HomeScreen({ navigation }: Props) {
       >
         {/* greeting */}
         <View style={styles.header}>
-          <Image source={AVATAR} style={styles.avatar} />
+          <Image source={imageFrom(user?.avatar_url)} style={styles.avatar} />
           <View style={styles.greeting}>
             <Text style={styles.hi} numberOfLines={1}>
               Hi, {firstName}!
@@ -115,19 +148,21 @@ export default function HomeScreen({ navigation }: Props) {
           </Pressable>
         </View>
 
-        {/* hero banner */}
-        <Pressable
-          style={({ pressed }) => [styles.bannerCard, pressed && styles.pressed]}
-          onPress={() => openDietitians()}
-          accessibilityRole="button"
-          accessibilityLabel="Personalised Nutrition Care. Find a Dietitian"
-        >
-          <Image
-            source={BANNER}
-            style={[styles.banner, { width: bannerW - 8, height: (bannerW - 8) * (179 / 358) }]}
-            resizeMode="cover"
-          />
-        </Pressable>
+        {/* hero banner — only when /home sends one */}
+        {banner?.image_url && (
+          <Pressable
+            style={({ pressed }) => [styles.bannerCard, pressed && styles.pressed]}
+            onPress={() => openDietitians()}
+            accessibilityRole="button"
+            accessibilityLabel={`${banner.title}. ${banner.cta_label}`}
+          >
+            <Image
+              source={{ uri: banner.image_url }}
+              style={[styles.banner, { width: bannerW - 8, height: (bannerW - 8) * (179 / 358) }]}
+              resizeMode="cover"
+            />
+          </Pressable>
+        )}
 
         {/* specialties */}
         <Text style={[styles.sectionTitle, styles.sectionPad]}>Explore by specialty</Text>
@@ -136,14 +171,16 @@ export default function HomeScreen({ navigation }: Props) {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.specialties}
         >
-          {SPECIALTIES.map(s => (
+          {specialties.map(s => (
             <Pressable
               key={s.id}
               style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
               onPress={() => openDietitians(s.expertise)}
             >
               <Icon name={s.icon} size={24} strokeWidth={1.7} color={colors.text} />
-              <Text style={styles.tileLabel}>{s.label}</Text>
+              <Text style={styles.tileLabel} numberOfLines={2}>
+                {s.label}
+              </Text>
             </Pressable>
           ))}
         </ScrollView>
@@ -157,7 +194,7 @@ export default function HomeScreen({ navigation }: Props) {
         </View>
         <FlatList
           horizontal
-          data={DIETITIANS}
+          data={top}
           keyExtractor={d => d.id}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.dietitians}
@@ -170,7 +207,34 @@ export default function HomeScreen({ navigation }: Props) {
               onBook={() => book(item.id)}
             />
           )}
+          ListEmptyComponent={
+            <Text style={styles.emptyText}>
+              {loadError ? 'Could not load dietitians. Check your connection.' : 'Loading dietitians…'}
+            </Text>
+          }
         />
+
+        {/* health articles — only when there are some */}
+        {articles.length > 0 && (
+          <>
+            <View style={[styles.sectionRow, styles.sectionPad]}>
+              <Text style={styles.sectionTitle}>Health Articles</Text>
+              <Pressable onPress={() => navigation.navigate('Articles')} hitSlop={10}>
+                <Text style={styles.viewAll}>View All</Text>
+              </Pressable>
+            </View>
+            <FlatList
+              horizontal
+              data={articles}
+              keyExtractor={a => a.slug}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.dietitians}
+              renderItem={({ item }) => (
+                <ArticleCard compact article={item} onPress={() => navigation.navigate('Article', { slug: item.slug })} />
+              )}
+            />
+          </>
+        )}
       </ScrollView>
     </View>
   );
@@ -261,4 +325,5 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   dietitians: { paddingHorizontal: PAD, gap: 11, paddingBottom: 6 },
+  emptyText: { fontFamily: fonts.medium, fontSize: 13, color: colors.textMuted, paddingVertical: 24 },
 });

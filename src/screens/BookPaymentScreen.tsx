@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BookingHeader from '../components/booking/BookingHeader';
@@ -8,25 +8,24 @@ import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
 import { useBookings } from '../context/BookingsContext';
 import { formatRM, PaymentMethod } from '../data/bookings';
-import { getDietitian } from '../data/dietitians';
+import { errorMessage, isApiError } from '../api/client';
+import { useDietitian } from '../context/DietitiansContext';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
 export default function BookPaymentScreen({ navigation, route }: ScreenProps<'BookPayment'>) {
   const insets = useSafeAreaInsets();
   const { dietitianId, startISO, area, notes } = route.params;
-  const d = getDietitian(dietitianId);
-  const { walletBalance, createBooking, isSlotTaken } = useBookings();
+  const { dietitian: d } = useDietitian(dietitianId, false);
+  const { walletBalance, createBooking, refreshWallet } = useBookings();
   const [method, setMethod] = useState<PaymentMethod | null>(null);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => () => {
-    if (timer.current) {
-      clearTimeout(timer.current);
-    }
-  }, []);
+  // the balance may have changed since the app loaded it
+  useEffect(() => {
+    refreshWallet().catch(() => {});
+  }, [refreshWallet]);
 
   // don't let the patient back out while the payment is processing
   useEffect(
@@ -46,26 +45,23 @@ export default function BookPaymentScreen({ navigation, route }: ScreenProps<'Bo
   const total = d.price;
   const walletShort = walletBalance < total;
 
-  const pay = () => {
+  const pay = async () => {
     if (!method || paying) {
-      return;
-    }
-    const start = new Date(startISO);
-    // the slot may have been taken while the patient was on this screen
-    if (isSlotTaken(d.id, start)) {
-      setError('Sorry, this time slot was just booked. Please choose another time.');
       return;
     }
     setError(null);
     setPaying(true);
-    // TODO: hand off to the FPX / card gateway and wait for its result
-    timer.current = setTimeout(() => {
-      const booking = createBooking({ dietitian: d, start, area, notes, method });
+    try {
+      const booking = await createBooking({ dietitianId: d.id, startISO, area, notes, method });
       navigation.reset({
         index: 1,
         routes: [{ name: 'Main' }, { name: 'BookingConfirmed', params: { bookingId: booking.id } }],
       });
-    }, 1200);
+    } catch (e) {
+      // e.g. "This slot has just been booked." or "Your wallet balance is not enough"
+      setError(isApiError(e) ? e.field('start') ?? e.field('payment_method') ?? e.message : errorMessage(e));
+      setPaying(false);
+    }
   };
 
   const methods: {

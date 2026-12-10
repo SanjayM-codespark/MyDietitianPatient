@@ -19,7 +19,9 @@ import InputField from '../components/InputField';
 import OnboardingHeader from '../components/OnboardingHeader';
 import PrimaryButton from '../components/PrimaryButton';
 import { Gender, useOnboarding } from '../context/OnboardingContext';
+import { dobToApi } from '../api/mappers';
 import { ScreenProps } from '../navigation/types';
+import { useSaveStep } from '../hooks/useSaveStep';
 import { colors, fonts, radius, spacing } from '../theme';
 
 const GENDERS: { id: Gender; label: string; icon: IconName }[] = [
@@ -46,6 +48,7 @@ export default function BasicDetailsScreen({
   navigation,
 }: ScreenProps<'BasicDetails'>) {
   const { profile, update } = useOnboarding();
+  const { saving, save } = useSaveStep();
   const [genderOpen, setGenderOpen] = useState(false);
   const [dobOpen, setDobOpen] = useState(false);
 
@@ -176,7 +179,17 @@ export default function BasicDetailsScreen({
             title="Continue"
             withArrow
             disabled={!canContinue}
-            onPress={() => navigation.navigate('AboutYou')}
+            loading={saving}
+            onPress={async () => {
+              const saved = await save({
+                full_name: profile.fullName.trim(),
+                date_of_birth: dobToApi(profile.dob),
+                gender: profile.gender ?? undefined,
+              });
+              if (saved) {
+                navigation.navigate('AboutYou');
+              }
+            }}
           />
         </View>
       </View>

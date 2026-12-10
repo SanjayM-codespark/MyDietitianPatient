@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
 import ScreenHeader from '../components/ScreenHeader';
+import { errorMessage } from '../api/client';
 import { useBookings } from '../context/BookingsContext';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
@@ -56,6 +57,7 @@ export default function ConsultationFeedbackScreen({ navigation, route }: Screen
     usefulness: b?.review?.usefulness ?? 0,
   });
   const [comment, setComment] = useState(b?.review?.comment ?? '');
+  const [submitting, setSubmitting] = useState(false);
 
   if (!b) {
     return null;
@@ -63,11 +65,21 @@ export default function ConsultationFeedbackScreen({ navigation, route }: Screen
 
   const goToBookings = () => navigation.navigate('Main', { screen: 'Bookings' });
 
-  const submit = () => {
-    submitReview(b.id, { overall, ...aspects, comment: comment.trim() || undefined });
-    appAlert('Thank you!', `Your feedback for ${b.dietitianName} has been submitted.`, [
-      { text: 'Done', onPress: goToBookings },
-    ], { tone: 'success', icon: 'star' });
+  const submit = async () => {
+    if (submitting) {
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await submitReview(b.id, { overall, ...aspects, comment: comment.trim() || undefined });
+      appAlert('Thank you!', `Your feedback for ${b.dietitianName} has been submitted.`, [
+        { text: 'Done', onPress: goToBookings },
+      ], { tone: 'success', icon: 'star' });
+    } catch (e) {
+      appAlert('Could not submit feedback', errorMessage(e), undefined, { tone: 'warning' });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -139,7 +151,7 @@ export default function ConsultationFeedbackScreen({ navigation, route }: Screen
       </KeyboardAwareScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <PrimaryButton title="Submit Review" disabled={overall === 0} onPress={submit} />
+        <PrimaryButton title="Submit Review" disabled={overall === 0} loading={submitting} onPress={submit} />
       </View>
 
       {/* multiline input has no "done" key — the toolbar closes the keyboard */}

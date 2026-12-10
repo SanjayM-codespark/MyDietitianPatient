@@ -1,16 +1,18 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Text as SvgText } from 'react-native-svg';
 import Icon from '../components/Icon';
 import ScreenHeader from '../components/ScreenHeader';
 import { useBookings } from '../context/BookingsContext';
-import { BookingStatus, formatShortDate, formatTime, SharedFile } from '../data/bookings';
+import { errorMessage } from '../api/client';
+import { BookingStatus, formatRM, formatShortDate, formatTime, SharedFile } from '../data/bookings';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 import { appAlert } from '../components/AppAlert';
 
 const STATUS: Record<BookingStatus, { label: string; bg: string; fg: string }> = {
+  pending: { label: 'Payment Pending', bg: colors.warningTint, fg: colors.warning },
   confirmed: { label: 'Confirmed', bg: colors.limeTint, fg: colors.primary },
   rescheduled: { label: 'Rescheduled', bg: colors.warningTint, fg: colors.warning },
   completed: { label: 'Completed', bg: colors.primary, fg: colors.white },
@@ -30,7 +32,8 @@ function PdfIcon() {
 }
 
 function FileRow({ file, uploadedBy }: { file: SharedFile; uploadedBy: string }) {
-  // TODO: download / open the file once the API provides URLs
+  // TODO: GET /bookings/{id}/files/{fileId} streams the file with the bearer token;
+  // saving / opening it needs a file library (e.g. react-native-blob-util) or a signed URL from the API.
   const download = () => appAlert(file.name, 'Downloading files is coming soon.', undefined, { icon: 'download' });
   return (
     <View style={styles.file}>
@@ -58,8 +61,14 @@ function FileRow({ file, uploadedBy }: { file: SharedFile; uploadedBy: string })
 
 export default function ConsultationDetailsScreen({ navigation, route }: ScreenProps<'ConsultationDetails'>) {
   const insets = useSafeAreaInsets();
-  const { getBooking } = useBookings();
+  const { getBooking, loadBooking, cancelBooking } = useBookings();
   const b = getBooking(route.params.bookingId);
+  const [cancelling, setCancelling] = useState(false);
+
+  // details carry the shared files and the review
+  useEffect(() => {
+    loadBooking(route.params.bookingId).catch(() => {});
+  }, [loadBooking, route.params.bookingId]);
 
   if (!b) {
     return (
@@ -71,6 +80,31 @@ export default function ConsultationDetailsScreen({ navigation, route }: ScreenP
 
   const status = STATUS[b.status];
   const files = b.files ?? [];
+
+  const cancel = () =>
+    appAlert(
+      'Cancel this consultation?',
+      b.payment === 'paid'
+        ? `${formatRM(b.amount)} will be refunded to your wallet once approved.`
+        : 'Your booking will be cancelled.',
+      [
+        { text: 'Keep Booking', style: 'cancel' },
+        {
+          text: 'Cancel Booking',
+          style: 'destructive',
+          onPress: async () => {
+            setCancelling(true);
+            try {
+              await cancelBooking(b.id, 'Cancelled by patient');
+            } catch (e) {
+              appAlert('Could not cancel', errorMessage(e), undefined, { tone: 'warning' });
+            } finally {
+              setCancelling(false);
+            }
+          },
+        },
+      ],
+    );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -134,6 +168,33 @@ export default function ConsultationDetailsScreen({ navigation, route }: ScreenP
             <Text style={styles.emptyText}>Your dietitian hasn't shared any files yet.</Text>
           )}
         </View>
+
+        {b.refund && (
+          <Text style={styles.refund}>
+            Refund of {formatRM(b.refund.amount)} · {b.refund.status === 'pending' ? 'being processed' : b.refund.status}
+          </Text>
+        )}
+        {b.canReview && !b.review && (
+          <Pressable
+            onPress={() => navigation.navigate('ConsultationFeedback', { bookingId: b.id })}
+            style={styles.action}
+            accessibilityRole="button"
+          >
+            <Text style={styles.actionText}>Rate this consultation</Text>
+          </Pressable>
+        )}
+        {b.canCancel && (
+          <Pressable
+            onPress={cancel}
+            disabled={cancelling}
+            style={styles.action}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.actionText, styles.cancelText]}>
+              {cancelling ? 'Cancelling…' : 'Cancel Booking'}
+            </Text>
+          </Pressable>
+        )}
       </ScrollView>
     </View>
   );
@@ -142,6 +203,10 @@ export default function ConsultationDetailsScreen({ navigation, route }: ScreenP
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   missing: { alignItems: 'center', justifyContent: 'center' },
+  refund: { marginTop: 16, textAlign: 'center', fontFamily: fonts.medium, fontSize: 13, color: colors.textSoft },
+  action: { marginTop: 16, alignItems: 'center', paddingVertical: 8 },
+  actionText: { fontFamily: fonts.bold, fontSize: 14, color: colors.primary },
+  cancelText: { color: colors.danger },
   content: { paddingHorizontal: 17, paddingTop: 12 },
   doctor: {
     flexDirection: 'row',

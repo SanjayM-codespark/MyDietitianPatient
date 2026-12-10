@@ -1,20 +1,34 @@
-import React, { useState } from 'react';
-import { Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
-import { DIETITIANS, getDietitian, MAX_COMPARE } from '../data/dietitians';
+import { listDietitians } from '../api/patient';
+import { useDietitian, useDietitians } from '../context/DietitiansContext';
+import { Dietitian, MAX_COMPARE } from '../data/dietitians';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
 export default function CompareSelectScreen({ navigation, route }: ScreenProps<'CompareDietitians'>) {
   const insets = useSafeAreaInsets();
-  const base = getDietitian(route.params.dietitianId);
-  const others = DIETITIANS.filter(d => d.id !== route.params.dietitianId);
-  // pre-select as many as fit, like the Figma
-  const [selected, setSelected] = useState<string[]>(() =>
-    others.slice(0, MAX_COMPARE).map(d => d.id),
-  );
+  const { dietitian: base } = useDietitian(route.params.dietitianId, false);
+  const { remember } = useDietitians();
+  const [others, setOthers] = useState<Dietitian[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<string[]>([]);
+
+  // recommended dietitians to compare against (first page of GET /dietitians)
+  useEffect(() => {
+    listDietitians({ sort: 'recommended', per_page: 20 })
+      .then(res => {
+        const list = remember(res.data).filter(d => d.id !== route.params.dietitianId);
+        setOthers(list);
+        // pre-select as many as fit, like the Figma
+        setSelected(list.slice(0, MAX_COMPARE).map(d => d.id));
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [remember, route.params.dietitianId]);
 
   if (!base) {
     return (
@@ -74,6 +88,7 @@ export default function CompareSelectScreen({ navigation, route }: ScreenProps<'
         </View>
 
         <Text style={styles.section}>Choose Dietitian to Compare</Text>
+        {loading && <ActivityIndicator color={colors.primary} />}
 
         {others.map(d => {
           const on = selected.includes(d.id);

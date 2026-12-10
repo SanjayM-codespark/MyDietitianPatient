@@ -12,6 +12,7 @@ import { colors, fonts } from '../theme';
 import Icon from './Icon';
 
 const STATUS: Record<BookingStatus, { label: string; bg: string; fg: string }> = {
+  pending: { label: 'Payment Pending', bg: colors.warningTint, fg: colors.warning },
   confirmed: { label: 'Confirmed', bg: colors.limeTint, fg: colors.primary },
   rescheduled: { label: 'Rescheduled', bg: colors.warningTint, fg: colors.warning },
   completed: { label: 'Completed', bg: colors.limeTint, fg: colors.primary },
@@ -62,7 +63,7 @@ export default function BookingCard({ booking: b, onJoin, onPress }: Props) {
     <View style={styles.amountRow}>
       <Text style={styles.rowValue}>{formatRM(b.amount)}</Text>
       <View style={styles.payChip}>
-        <Text style={styles.payText}>{b.payment === 'paid' ? 'Paid' : 'Refunded'}</Text>
+        <Text style={styles.payText}>{b.payment === 'paid' ? 'Paid' : b.payment === 'unpaid' ? 'Unpaid' : 'Refunded'}</Text>
         <View style={styles.payCheck}>
           <Icon name="check" size={9} strokeWidth={3} color={colors.lime} />
         </View>

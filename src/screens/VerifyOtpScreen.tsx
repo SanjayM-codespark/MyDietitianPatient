@@ -9,8 +9,12 @@ import {
 } from 'react-native';
 import { KeyboardStickyView } from 'react-native-keyboard-controller';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { errorMessage } from '../api/client';
+import { resendOtp, verifyOtp } from '../api/patient';
+import { appAlert } from '../components/AppAlert';
 import OnboardingHeader from '../components/OnboardingHeader';
 import PrimaryButton from '../components/PrimaryButton';
+import { useSession } from '../context/SessionContext';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts, radius, spacing } from '../theme';
 
@@ -18,12 +22,21 @@ import { colors, fonts, radius, spacing } from '../theme';
 const LENGTH = 6;
 const RESEND_SECONDS = 30;
 
+const deviceName = () =>
+  Platform.OS === 'android'
+    ? String((Platform.constants as { Model?: string }).Model ?? 'Android')
+    : 'iPhone';
+
 export default function VerifyOtpScreen({
   navigation,
   route,
 }: ScreenProps<'VerifyOtp'>) {
-  const { contact } = route.params;
-  const [code, setCode] = useState('');
+  const { contact, debugOtp } = route.params;
+  const { signIn } = useSession();
+  // test servers return the code — prefill it in development builds only
+  const [code, setCode] = useState(__DEV__ && debugOtp ? debugOtp : '');
+  const [verifying, setVerifying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [seconds, setSeconds] = useState(RESEND_SECONDS);
   const inputRef = useRef<TextInput>(null);
   const insets = useSafeAreaInsets();
@@ -36,15 +49,42 @@ export default function VerifyOtpScreen({
     return () => clearTimeout(t);
   }, [seconds]);
 
-  const verify = () => {
-    // TODO: verify OTP with API
-    navigation.navigate('BasicDetails');
+  const verify = async () => {
+    if (verifying) {
+      return;
+    }
+    setVerifying(true);
+    setError(null);
+    try {
+      const { token, user } = await verifyOtp(contact, code, deviceName());
+      await signIn(token, user);
+      // returning patients go straight home; new ones fill in their profile
+      navigation.reset({
+        index: 0,
+        routes: [{ name: user.profile_completed ? 'Main' : 'BasicDetails' }],
+      });
+    } catch (e) {
+      setError(errorMessage(e));
+      setCode('');
+      inputRef.current?.focus();
+    } finally {
+      setVerifying(false);
+    }
   };
 
-  const resend = () => {
-    // TODO: call resend-OTP API
+  const resend = async () => {
     setCode('');
+    setError(null);
     setSeconds(RESEND_SECONDS);
+    try {
+      const res = await resendOtp(contact);
+      if (__DEV__ && res.debug_otp) {
+        setCode(res.debug_otp);
+      }
+    } catch (e) {
+      setSeconds(0);
+      appAlert('Could not resend the code', errorMessage(e), undefined, { tone: 'warning' });
+    }
   };
 
   return (
@@ -75,7 +115,10 @@ export default function VerifyOtpScreen({
         <TextInput
           ref={inputRef}
           value={code}
-          onChangeText={v => setCode(v.replace(/\D/g, '').slice(0, LENGTH))}
+          onChangeText={v => {
+            setError(null);
+            setCode(v.replace(/\D/g, '').slice(0, LENGTH));
+          }}
           keyboardType="number-pad"
           textContentType="oneTimeCode"
           autoComplete="sms-otp"
@@ -83,6 +126,8 @@ export default function VerifyOtpScreen({
           maxLength={LENGTH}
           style={styles.hiddenInput}
         />
+
+        {!!error && <Text style={styles.error}>{error}</Text>}
 
         <View style={styles.resendRow}>
           <Text style={styles.resendText}>Didn’t receive the code? </Text>
@@ -107,6 +152,7 @@ export default function VerifyOtpScreen({
             title="Verify"
             withArrow
             disabled={code.length !== LENGTH}
+            loading={verifying}
             onPress={verify}
           />
         </KeyboardStickyView>
@@ -138,6 +184,14 @@ const styles = StyleSheet.create({
   boxActive: { borderColor: colors.primary, borderWidth: 1.5 },
   digit: { fontFamily: fonts.heading, fontSize: 22, color: colors.text },
   hiddenInput: { position: 'absolute', opacity: 0, height: 1, width: 1 },
+  error: {
+    marginTop: 14,
+    paddingHorizontal: spacing.screen,
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    color: colors.danger,
+    textAlign: 'center',
+  },
   resendRow: {
     flexDirection: 'row',
     justifyContent: 'center',

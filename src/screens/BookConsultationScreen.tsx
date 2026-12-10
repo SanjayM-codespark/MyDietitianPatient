@@ -8,7 +8,7 @@ import OptionSheet from '../components/booking/OptionSheet';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
 import { formatDate, formatTime } from '../data/bookings';
-import { getDietitian, SESSION_MINS } from '../data/dietitians';
+import { useDietitian, useDietitians } from '../context/DietitiansContext';
 import { ScreenProps } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
@@ -17,7 +17,8 @@ const NOTES_MAX = 300;
 export default function BookConsultationScreen({ navigation, route }: ScreenProps<'BookConsultation'>) {
   const insets = useSafeAreaInsets();
   const { dietitianId, startISO } = route.params;
-  const d = getDietitian(dietitianId);
+  const { dietitian: d } = useDietitian(dietitianId, false);
+  const { sessionMins } = useDietitians();
   const start = new Date(startISO);
   const [area, setArea] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
@@ -48,7 +49,7 @@ export default function BookConsultationScreen({ navigation, route }: ScreenProp
           <View style={styles.divider} />
           <InfoRow label="Consultation Type" value="Online Video Consultation" />
           <InfoRow label="Date" value={formatDate(start)} />
-          <InfoRow label="Time" value={`${formatTime(start)} (${SESSION_MINS} mins)`} />
+          <InfoRow label="Time" value={`${formatTime(start)} (${sessionMins} mins)`} />
           <InfoRow label="Fee" value={`RM ${d.price}`} last />
         </View>
 

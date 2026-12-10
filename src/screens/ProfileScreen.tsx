@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   Image,
   ImageSourcePropType,
   Pressable,
@@ -21,25 +22,25 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import Icon, { IconName } from '../components/Icon';
 import { TAB_BAR_SPACE } from '../components/TabBar';
 import { useBookings } from '../context/BookingsContext';
-import { useOnboarding } from '../context/OnboardingContext';
+import { useProgress } from '../context/ProgressContext';
+import { useSession } from '../context/SessionContext';
+import { imageFrom } from '../api/mappers';
 import { formatRM } from '../data/bookings';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { colors, fonts } from '../theme';
 import { appAlert } from '../components/AppAlert';
+import { useAvatarUpload } from '../hooks/useAvatarUpload';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Profile'>,
   NativeStackScreenProps<RootStackParamList>
 >;
 
-const AVATAR = require('../assets/images/profile/avatar_large.png'); // TODO: user's own photo
 const WALLET = require('../assets/images/profile/wallet.png');
 const PROGRESS = require('../assets/images/profile/hourglass.png');
 const AVATAR_SIZE = 142;
 const GLOW_H = 360;
 
-// TODO: from the API
-const PROGRESS_PERCENT = 72;
 
 function StatCard({
   image,
@@ -96,18 +97,20 @@ function MenuRow({
 export default function ProfileScreen({ navigation }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { profile, reset } = useOnboarding();
+  const { user, signOut } = useSession();
   const { walletBalance } = useBookings();
-  const firstName = profile.fullName.trim().split(' ')[0] || 'Aisha';
+  const { logs, currentWeek } = useProgress();
+  const firstName = user?.name.trim().split(' ')[0] || 'there';
   // signed up with email → show it; with a mobile number → show that
-  const contact = profile.contact || 'aisha.rahman@email.com';
+  const contact = user?.email || user?.phone || '';
+  // TODO: the API has no progress percentage — this is the share of plan weeks with a check-in
+  const progressPercent = Math.min(100, Math.round((logs.length / Math.max(1, currentWeek)) * 100));
 
-  // TODO: wire when these screens exist
-  const editPhoto = () => {};
+  const { uploading, changePhoto: editPhoto } = useAvatarUpload();
   const openWallet = () => navigation.navigate('Wallet');
   const openProgress = () => navigation.navigate('ProgressLog');
-  const openHelp = () => {};
-  const openPrivacy = () => {};
+  const openHelp = () => navigation.navigate('Support');
+  const openPrivacy = () => navigation.navigate('Page', { slug: 'privacy-policy', title: 'Privacy Policy' });
 
   const logOut = () =>
     appAlert('Log out?', 'You will need to sign in again to book consultations.', [
@@ -115,9 +118,8 @@ export default function ProfileScreen({ navigation }: Props) {
       {
         text: 'Log Out',
         style: 'destructive',
-        onPress: () => {
-          // TODO: clear auth token / call logout API
-          reset();
+        onPress: async () => {
+          await signOut();
           navigation
             .getParent<NativeStackNavigationProp<RootStackParamList>>()
             ?.reset({ index: 0, routes: [{ name: 'Welcome' }] });
@@ -149,10 +151,16 @@ export default function ProfileScreen({ navigation }: Props) {
       >
         <View style={styles.top}>
           <View>
-            <Image source={AVATAR} style={styles.avatar} />
+            <Image source={imageFrom(user?.avatar_url)} style={styles.avatar} />
+            {uploading && (
+              <View style={styles.avatarBusy}>
+                <ActivityIndicator color={colors.white} size="large" />
+              </View>
+            )}
             <Pressable
               style={styles.editBadge}
               onPress={editPhoto}
+              disabled={uploading}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Change profile photo"
@@ -170,12 +178,23 @@ export default function ProfileScreen({ navigation }: Props) {
 
         <View style={styles.stats}>
           <StatCard image={WALLET} label="My Wallet" value={formatRM(walletBalance)} onPress={openWallet} />
-          <StatCard image={PROGRESS} label="My Progress" value={`${PROGRESS_PERCENT}%`} onPress={openProgress} />
+          <StatCard image={PROGRESS} label="My Progress" value={`${progressPercent}%`} onPress={openProgress} />
         </View>
 
         <View style={styles.menu}>
+          <MenuRow icon="user" label="Edit Profile" onPress={() => navigation.navigate('EditProfile')} />
           <MenuRow icon="help" label="Help" onPress={openHelp} />
           <MenuRow icon="privacy" label="Privacy Policy" onPress={openPrivacy} />
+          <MenuRow
+            icon="document"
+            label="Terms & Conditions"
+            onPress={() => navigation.navigate('Page', { slug: 'terms-and-conditions', title: 'Terms & Conditions' })}
+          />
+          <MenuRow
+            icon="wallet"
+            label="Refund Policy"
+            onPress={() => navigation.navigate('Page', { slug: 'refund-policy', title: 'Refund Policy' })}
+          />
           <MenuRow icon="logout" label="Log-Out" onPress={logOut} last />
         </View>
       </ScrollView>
@@ -193,7 +212,13 @@ const styles = StyleSheet.create({
     borderRadius: AVATAR_SIZE / 2,
     backgroundColor: '#BFE3A6',
   },
-  // sits exactly over the badge baked into the placeholder photo
+  avatarBusy: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: AVATAR_SIZE / 2,
+    backgroundColor: 'rgba(0,44,23,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   editBadge: {
     position: 'absolute',
     left: AVATAR_SIZE * 0.83 - 15,

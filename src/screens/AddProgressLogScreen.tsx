@@ -6,6 +6,8 @@ import Icon from '../components/Icon';
 import InputField from '../components/InputField';
 import PrimaryButton from '../components/PrimaryButton';
 import ScreenHeader from '../components/ScreenHeader';
+import { errorMessage } from '../api/client';
+import { appAlert } from '../components/AppAlert';
 import { useProgress } from '../context/ProgressContext';
 import { LIMITS } from '../data/progress';
 import { ScreenProps } from '../navigation/types';
@@ -27,6 +29,7 @@ export default function AddProgressLogScreen({ navigation }: ScreenProps<'AddPro
   const [values, setValues] = useState<Record<Field, string>>({ bodyFat: '', waist: '', weight: '' });
   const [notes, setNotes] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const alreadyLogged = !!getLog(currentWeek);
 
@@ -45,18 +48,24 @@ export default function AddProgressLogScreen({ navigation }: ScreenProps<'AddPro
   const allFilled = (Object.keys(values) as Field[]).every(f => values[f].length > 0);
   const valid = (Object.keys(values) as Field[]).every(f => !errorFor(f));
 
-  const save = () => {
+  const save = async () => {
     setSubmitted(true);
-    if (!valid) {
+    if (!valid || saving) {
       return;
     }
-    saveLog({
-      bodyFat: Number(values.bodyFat),
-      waist: Number(values.waist),
-      weight: Number(values.weight),
-      notes: notes.trim() || undefined,
-    });
-    navigation.goBack();
+    setSaving(true);
+    try {
+      await saveLog({
+        bodyFat: Number(values.bodyFat),
+        waist: Number(values.waist),
+        weight: Number(values.weight),
+        notes: notes.trim() || undefined,
+      });
+      navigation.goBack();
+    } catch (e) {
+      appAlert('Could not save your check-in', errorMessage(e), undefined, { tone: 'warning' });
+      setSaving(false);
+    }
   };
 
   const field = (f: Field, icon: 'user' | 'waist' | 'weight', placeholder: string) => {
@@ -129,6 +138,7 @@ export default function AddProgressLogScreen({ navigation }: ScreenProps<'AddPro
           title={alreadyLogged ? 'Update Progress Log' : 'Save Progress Log'}
           onPress={save}
           disabled={!allFilled}
+          loading={saving}
         />
       </View>
 

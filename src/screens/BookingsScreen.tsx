@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { FlatList, StatusBar, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, RefreshControl, StatusBar, StyleSheet, Text, View } from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import type { CompositeScreenProps } from '@react-navigation/native';
+import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BookingCard from '../components/BookingCard';
@@ -10,7 +10,7 @@ import ScreenHeader from '../components/ScreenHeader';
 import SegmentedTabs from '../components/SegmentedTabs';
 import { TAB_BAR_SPACE } from '../components/TabBar';
 import { useBookings } from '../context/BookingsContext';
-import { BookingTab, TAB_FOR_STATUS } from '../data/bookings';
+import { BookingTab } from '../data/bookings';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { colors, fonts } from '../theme';
 
@@ -34,10 +34,23 @@ const EMPTY: Record<BookingTab, string> = {
 export default function BookingsScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<BookingTab>('upcoming');
-  const { bookings } = useBookings();
+  const { bookings, loading, refresh } = useBookings();
+  const [pulling, setPulling] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      refresh().catch(() => {});
+    }, [refresh]),
+  );
+
+  const onPull = async () => {
+    setPulling(true);
+    await refresh().catch(() => {});
+    setPulling(false);
+  };
 
   const items = useMemo(() => {
-    const list = bookings.filter(b => TAB_FOR_STATUS[b.status] === tab);
+    const list = bookings.filter(b => b.tab === tab);
     // upcoming: soonest first; history: most recent first
     return list.sort((a, b) =>
       tab === 'upcoming'
@@ -66,6 +79,7 @@ export default function BookingsScreen({ navigation }: Props) {
           items.length === 0 && styles.listEmpty,
         ]}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} tintColor={colors.primary} />}
         renderItem={({ item }) => (
           <BookingCard
             booking={item}
@@ -75,8 +89,14 @@ export default function BookingsScreen({ navigation }: Props) {
         )}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Icon name="calendarTab" size={40} strokeWidth={1.5} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>{EMPTY[tab]}</Text>
+            {loading && bookings.length === 0 ? (
+              <ActivityIndicator color={colors.primary} />
+            ) : (
+              <>
+                <Icon name="calendarTab" size={40} strokeWidth={1.5} color={colors.textMuted} />
+                <Text style={styles.emptyTitle}>{EMPTY[tab]}</Text>
+              </>
+            )}
           </View>
         }
       />
