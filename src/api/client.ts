@@ -89,8 +89,10 @@ type Options = {
 
 export async function request<T>(method: string, path: string, opts: Options = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  // only a request that carried a token can mean "this login has expired"
+  const sentToken = token;
+  if (sentToken) {
+    headers.Authorization = `Bearer ${sentToken}`;
   }
   let body: FormData | string | undefined;
   if (opts.form) {
@@ -125,7 +127,7 @@ export async function request<T>(method: string, path: string, opts: Options = {
   }
 
   if (!res.ok) {
-    if (res.status === 401 && token) {
+    if (res.status === 401 && sentToken && sentToken === token) {
       onUnauthorized?.();
     }
     const message =
